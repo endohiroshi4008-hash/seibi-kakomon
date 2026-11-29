@@ -1,11 +1,15 @@
 // 端末にサイトを保存して、2回目以降は通信を待たずに開く。版（V）が変わったら古い保存分を消す
-const V='f61702144c',C='seibi-'+V,RT='seibi-rt';
-const PRE=['./','questions.json?v='+V];
-self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>Promise.all(PRE.map(u=>fetch(new Request(u,{cache:'reload'})).then(r=>{if(!r.ok)throw new Error(u);return c.put(u,r)})))))});
+// 名前に中身のハッシュが付いたファイル（app.*.js、d/ の問題データ）は、中身が同じなら前の版の保存分をそのまま使う（取り直さない）
+const V='7a08006f23',C='seibi-'+V,RT='seibi-rt';
+const PRE=["./", "app.7b82bc00f2.js", "d/m.692756254f.json", "d/r0.9e1970d945.json", "d/r1.92718c9c4d.json", "d/r2.fca002f428.json", "d/r3.2105f68a8d.json", "d/r4.80d91ce5bb.json", "d/r5.ca037c71c2.json", "d/r6.5b744e5d5f.json", "d/r7.81d3c0bd79.json", "d/log.c84c1c37ad.json"];
+const IMM=p=>/\/d\/[^/]+\.[0-9a-f]{10}\.json$|\/app\.[0-9a-f]{10}\.js$/.test(p);
+self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>Promise.all(PRE.map(u=>{
+ const im=IMM(new URL(u,location).pathname),q=new Request(u,{cache:im?'force-cache':'reload'});
+ return (im?caches.match(u):Promise.resolve(null)).then(m=>m||fetch(q).then(r=>{if(!r.ok)throw new Error(u);return r})).then(r=>c.put(u,r))}))))});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('seibi-')&&k!==C&&k!==RT).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET')return;const u=new URL(r.url);if(u.origin!==location.origin)return;
  if(u.pathname.endsWith('/version.json')||u.pathname.endsWith('/sw.js'))return;
  if(r.mode==='navigate'){e.respondWith(caches.open(C).then(c=>c.match('./')).then(m=>m||fetch(r)));return}
- // 図とフォントは版をまたいで保存（URLに中身のハッシュが付いている）。それ以外は今の版の保存場所へ
- const k=/\/(figs|fonts)\//.test(u.pathname)?RT:C;
- e.respondWith(caches.open(k).then(c=>c.match(r).then(m=>m||fetch(r).then(res=>{if(res.ok&&u.search)c.put(r,res.clone());return res}))))});
+ // 図・フォント・よみがな索引は版をまたいで保存（URLに中身のハッシュが付いている）。それ以外は今の版の保存場所へ
+ const k=/\/(figs|fonts)\/|\/d\/y\./.test(u.pathname)?RT:C;
+ e.respondWith(caches.open(k).then(c=>c.match(r).then(m=>m||fetch(r).then(res=>{if(res.ok&&(u.search||IMM(u.pathname)))c.put(r,res.clone());return res}))))});
