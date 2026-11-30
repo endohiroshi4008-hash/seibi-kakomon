@@ -8,21 +8,24 @@ const CORS = {
 const INIT = [
   'CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, first_seen INTEGER, last_seen INTEGER, visits INTEGER DEFAULT 0, total_sec INTEGER DEFAULT 0, app INTEGER DEFAULT 0, scr TEXT, br TEXT)',
   'CREATE TABLE IF NOT EXISTS visits (rid INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT, start_t INTEGER, end_t INTEGER, sec INTEGER DEFAULT 0, app INTEGER DEFAULT 0)',
-  'CREATE INDEX IF NOT EXISTS visits_id ON visits (id, start_t)'
+  'CREATE INDEX IF NOT EXISTS visits_id ON visits (id, start_t)',
+  'CREATE INDEX IF NOT EXISTS visits_t ON visits (start_t)'
 ];
 const GAP = 300000; // 前回の操作から5分以内に開き直したもの（再読み込み・ほかのアプリから戻ったなど）は、新しい訪問として数えない
 let ready = false;
 const init = async (db) => { if (!ready) { for (const s of INIT) await db.prepare(s).run(); try { await db.prepare('ALTER TABLE devices ADD COLUMN name TEXT').run(); } catch (e) {} ready = true; } };
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const same = (a, b) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
-const jst = (t) => t ? new Date(t).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
+const jst = (t) => t ? new Date(t).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '-';
 const day = (t) => new Date(t).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', weekday: 'short' });
 const dur = (s) => { s = s || 0; const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + '時間' + m + '分' : m ? m + '分' : s + '秒'; };
+const jd = (t) => new Date(t).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', weekday: 'short' });
+const barRows = (items, max, fmt) => '<div class="bars">' + items.map((x) => '<div class="br"><i>' + esc(x[0]) + '</i><u style="width:' + Math.round(100 * x[1] / (max || 1) * 0.6) + '%"></u><b>' + esc(fmt(x)) + '</b></div>').join('') + '</div>';
 const nm = (r) => r.name ? esc(r.name) : '';
 const nameBox = (r) => '<input class="nm" value="' + nm(r) + '" placeholder="名前" maxlength="30" data-d="' + r.id + '" onclick="event.stopPropagation()" onchange="svN(this)">';
 const kind = (r) => esc(r.br) + (r.app ? '（ホーム画面）' : '');
-const CSS = 'body{font:14px/1.5 sans-serif;margin:0;padding:14px;background:#f4f6f8;color:#16263a}h1{font-size:18px;margin:0 0 10px}h2{font-size:15px;margin:16px 0 8px}a{color:#0b6e8a}.g{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}.c{background:#fff;border-radius:10px;padding:10px 12px;color:inherit;text-decoration:none;display:block}.c b{display:block;font-size:22px}.c span{font-size:12px;color:#5a6b7d}a.c span::after{content:" ›"}table{width:100%;border-collapse:collapse;background:#fff;border-radius:10px;overflow:hidden;font-size:12.5px}th,td{padding:8px 6px;border-bottom:1px solid #e3e8ee;text-align:left;white-space:nowrap}th{background:#e9eef3}tr.l{cursor:pointer}tr.l:active{background:#eef4f7}.w{overflow-x:auto}input.nm{font:inherit;width:7.5em;padding:4px 6px;border:1px solid #c9d3dd;border-radius:6px;background:#fff}input.nm.ok{border-color:#2a9d6a}input.ng{border-color:#d33}.bk{display:inline-block;margin-bottom:10px}.m{font-size:12px;color:#5a6b7d;margin:6px 0 0}';
-const JS = '<script>function svN(e){var u=new URL(location.href);fetch("/admin/name?k="+encodeURIComponent(u.searchParams.get("k")||""),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({d:e.dataset.d,name:e.value})}).then(function(r){e.className="nm "+(r.ok?"ok":"ng")}).catch(function(){e.className="nm ng"})}</script>';
+const CSS = 'body{font:14px/1.5 sans-serif;margin:0;padding:14px;background:#f4f6f8;color:#16263a}h1{font-size:18px;margin:0 0 10px}h2{font-size:15px;margin:16px 0 8px}a{color:#0b6e8a}.g{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}.c{background:#fff;border-radius:10px;padding:10px 12px;color:inherit;text-decoration:none;display:block}.c b{display:block;font-size:22px}.c span{font-size:12px;color:#5a6b7d}a.c span::after{content:" ›"}table{width:100%;border-collapse:collapse;background:#fff;border-radius:10px;overflow:hidden;font-size:12.5px}th,td{padding:8px 6px;border-bottom:1px solid #e3e8ee;text-align:left;white-space:nowrap}th{background:#e9eef3}tr.l{cursor:pointer}tr.l:active{background:#eef4f7}.w{overflow-x:auto}input.nm{font:inherit;width:7.5em;padding:4px 6px;border:1px solid #c9d3dd;border-radius:6px;background:#fff}input.nm.ok{border-color:#2a9d6a}input.ng{border-color:#d33}.bk{display:inline-block;margin-bottom:10px}.m{font-size:12px;color:#5a6b7d;margin:6px 0 0}tr[hidden]{display:none}.bars{background:#fff;border-radius:10px;padding:8px 10px}.br{display:flex;align-items:center;gap:6px;font-size:12px;margin:3px 0}.br i{flex:0 0 5.2em;font-style:normal;color:#5a6b7d}.br u{display:block;height:12px;background:#2f8fb0;border-radius:3px;min-width:1px}.br b{font-weight:normal;color:#16263a;white-space:nowrap}.hr{display:flex;align-items:flex-end;gap:2px;height:64px}.hr u{flex:1;background:#2f8fb0;border-radius:2px 2px 0 0;min-height:1px}.hl{display:flex;gap:2px;font-size:10px;color:#5a6b7d}.hl span{flex:1;text-align:center}input.sr{font:inherit;width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #c9d3dd;border-radius:8px;margin:0 0 8px}';
+const JS = '<script>function svN(e){var u=new URL(location.href);fetch("/admin/name?k="+encodeURIComponent(u.searchParams.get("k")||""),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({d:e.dataset.d,name:e.value})}).then(function(r){e.className="nm "+(r.ok?"ok":"ng")}).catch(function(){e.className="nm ng"})}function fl(q){q=q.toLowerCase();document.querySelectorAll("tr.l").forEach(function(r){var i=r.querySelector("input");r.hidden=!!q&&(r.textContent+" "+(i?i.value:"")).toLowerCase().indexOf(q)<0})}</script>';
 const page = (title, body) => new Response('<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>' + title + '</title><style>' + CSS + '</style></head><body>' + body + JS + '</body></html>', { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
 const card = (x) => (x[2] ? '<a class="c" href="' + x[2] + '">' : '<div class="c">') + '<span>' + x[0] + '</span><b>' + esc(x[1]) + '</b>' + (x[2] ? '</a>' : '</div>');
 const visitTable = (vs, withKind, K) => '<div class="w"><table><tr><th>開始</th><th>最後の操作</th><th>使用時間</th>' + (withKind ? '<th>端末</th>' : '') + '</tr>'
@@ -54,7 +57,12 @@ export default {
         } else {
           await env.DB.prepare('UPDATE devices SET visits = visits + ?2, last_seen = ?3, app = ?4, scr = COALESCE(?5, scr), br = COALESCE(?6, br) WHERE id = ?1').bind(id, isNew ? 1 : 0, now, app, scr || null, br || null).run();
         }
-        if (isNew) await env.DB.prepare('INSERT INTO visits (id, start_t, end_t, sec, app) VALUES (?1, ?2, ?2, 0, ?3)').bind(id, now, app).run();
+        if (isNew) {
+          await env.DB.prepare('INSERT INTO visits (id, start_t, end_t, sec, app) VALUES (?1, ?2, ?2, 0, ?3)').bind(id, now, app).run();
+          if (Math.random() < 0.02) await env.DB.prepare('DELETE FROM visits WHERE start_t < ?1').bind(now - 400 * 86400000).run(); // 約13か月より古い訪問の記録は消して、軽さを保つ
+        } else {
+          await env.DB.prepare('UPDATE visits SET end_t = ?2 WHERE rid = (SELECT MAX(rid) FROM visits WHERE id = ?1)').bind(id, now).run();
+        }
       }
       return new Response(null, { status: 204, headers: CORS });
     }
@@ -96,9 +104,23 @@ export default {
       const now = Date.now(), D = 86400000;
       const c = await env.DB.prepare('SELECT COUNT(*) AS n, SUM(last_seen > ?1) AS d1, SUM(last_seen > ?2) AS d7, SUM(last_seen > ?3) AS d30, SUM(visits) AS v, SUM(total_sec) AS s FROM devices').bind(now - D, now - 7 * D, now - 30 * D).first();
       const rows = (await env.DB.prepare('SELECT * FROM devices ORDER BY last_seen DESC LIMIT 500').all()).results || [];
+      // 直近14日の推移（日本時間の日付ごと）と、時間帯の分布（直近30日）。訪問の記録から集計する
+      const J = 32400000, today = Math.floor((now + J) / D);
+      const dq = (await env.DB.prepare('SELECT CAST((start_t + ?2) / ?3 AS INTEGER) AS d, COUNT(*) AS n, COUNT(DISTINCT id) AS u, SUM(sec) AS s FROM visits WHERE start_t > ?1 GROUP BY d').bind((today - 13) * D - J, J, D).all()).results || [];
+      const dm = {}; for (const r of dq) dm[r.d] = r;
+      const trend = []; for (let i = 13; i >= 0; i--) { const r = dm[today - i] || { n: 0, u: 0, s: 0 }; trend.push([jd((today - i) * D), r.n, r.u, r.s]); }
+      const hq = (await env.DB.prepare('SELECT CAST(((start_t + ?2) % ?3) / 3600000 AS INTEGER) AS h, COUNT(*) AS n FROM visits WHERE start_t > ?1 GROUP BY h').bind(now - 30 * D, J, D).all()).results || [];
+      const hs = new Array(24).fill(0); for (const r of hq) hs[r.h] = r.n;
+      const hmax = Math.max(1, ...hs), hsum = hs.reduce((a, b) => a + b, 0);
+      const appN = rows.filter((r) => r.app).length;
+      const act = rows.filter((r) => r.visits >= 2).length;
       return page('端末の集計', '<h1>端末の集計</h1><div class="g">'
         + [['端末の総数', c.n || 0], ['24時間以内', c.d1 || 0], ['7日以内', c.d7 || 0], ['30日以内', c.d30 || 0], ['訪問回数の合計', c.v || 0, '?k=' + K + '&v=all'], ['使用時間の合計', dur(c.s)]].map(card).join('')
-        + '</div><div class="w"><table><tr><th>最終</th><th>初回</th><th>回数</th><th>累計時間</th><th>種類</th><th>名前</th><th></th></tr>'
+        + '</div><h2>直近14日（日ごと）</h2>' + barRows(trend, Math.max(1, ...trend.map((x) => x[1])), (x) => x[1] + '回・' + x[2] + '台・' + dur(x[3]))
+        + '<h2>よく使われる時間帯（直近30日）</h2><div class="bars"><div class="hr">' + hs.map((n, h) => '<u title="' + h + '時 ' + n + '回" style="height:' + Math.round(100 * n / hmax) + '%"></u>').join('') + '</div><div class="hl">' + hs.map((n, h) => '<span>' + (h % 6 === 0 ? h : '') + '</span>').join('') + '</div>'
+        + '<p class="m">' + (hsum ? '最も多いのは ' + hs.indexOf(hmax) + '時台（' + hmax + '回／全' + hsum + '回）' : 'まだ記録がありません') + '</p></div>'
+        + '<h2>使われ方</h2><div class="g">' + [['ホーム画面から', appN + '台'], ['ブラウザーから', (rows.length - appN) + '台'], ['2回以上来た端末', act + '台'], ['1回だけの端末', (rows.length - act) + '台']].map(card).join('')
+        + '</div><h2>端末の一覧</h2><input class="sr" type="search" placeholder="名前・種類で絞り込み" oninput="fl(this.value)"><div class="w"><table><tr><th>最終</th><th>初回</th><th>回数</th><th>累計時間</th><th>種類</th><th>名前</th><th></th></tr>'
         + rows.map((r) => '<tr class="l" onclick="location.href=\'?k=' + K + '&d=' + r.id + '\'"><td>' + jst(r.last_seen) + '</td><td>' + jst(r.first_seen) + '</td><td>' + r.visits + '</td><td>' + dur(r.total_sec) + '</td><td>' + kind(r) + '</td><td>' + nameBox(r) + '</td><td>›</td></tr>').join('')
         + '</table></div><p class="m">名前の欄に入力すると保存されます（自分だけが見られます）。行を押すと、その端末の詳細を表示します。前回の操作から5分以内に開き直したもの（再読み込み、ほかのアプリから戻った場合など）は、訪問回数に数えません。</p>');
     }
