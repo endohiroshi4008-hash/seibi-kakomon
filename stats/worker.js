@@ -1,0 +1,107 @@
+const ORIGIN = 'https://endohiroshi4008-hash.github.io';
+const CORS = {
+  'Access-Control-Allow-Origin': ORIGIN,
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Max-Age': '86400'
+};
+const INIT = [
+  'CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, first_seen INTEGER, last_seen INTEGER, visits INTEGER DEFAULT 0, total_sec INTEGER DEFAULT 0, app INTEGER DEFAULT 0, scr TEXT, br TEXT)',
+  'CREATE TABLE IF NOT EXISTS visits (rid INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT, start_t INTEGER, end_t INTEGER, sec INTEGER DEFAULT 0, app INTEGER DEFAULT 0)',
+  'CREATE INDEX IF NOT EXISTS visits_id ON visits (id, start_t)'
+];
+const GAP = 300000; // 前回の操作から5分以内に開き直したもの（再読み込み・ほかのアプリから戻ったなど）は、新しい訪問として数えない
+let ready = false;
+const init = async (db) => { if (!ready) { for (const s of INIT) await db.prepare(s).run(); try { await db.prepare('ALTER TABLE devices ADD COLUMN name TEXT').run(); } catch (e) {} ready = true; } };
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const same = (a, b) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
+const jst = (t) => t ? new Date(t).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
+const day = (t) => new Date(t).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', weekday: 'short' });
+const dur = (s) => { s = s || 0; const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + '時間' + m + '分' : m ? m + '分' : s + '秒'; };
+const nm = (r) => r.name ? esc(r.name) : '';
+const nameBox = (r) => '<input class="nm" value="' + nm(r) + '" placeholder="名前" maxlength="30" data-d="' + r.id + '" onclick="event.stopPropagation()" onchange="svN(this)">';
+const kind = (r) => esc(r.br) + (r.app ? '（ホーム画面）' : '');
+const CSS = 'body{font:14px/1.5 sans-serif;margin:0;padding:14px;background:#f4f6f8;color:#16263a}h1{font-size:18px;margin:0 0 10px}h2{font-size:15px;margin:16px 0 8px}a{color:#0b6e8a}.g{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}.c{background:#fff;border-radius:10px;padding:10px 12px;color:inherit;text-decoration:none;display:block}.c b{display:block;font-size:22px}.c span{font-size:12px;color:#5a6b7d}a.c span::after{content:" ›"}table{width:100%;border-collapse:collapse;background:#fff;border-radius:10px;overflow:hidden;font-size:12.5px}th,td{padding:8px 6px;border-bottom:1px solid #e3e8ee;text-align:left;white-space:nowrap}th{background:#e9eef3}tr.l{cursor:pointer}tr.l:active{background:#eef4f7}.w{overflow-x:auto}input.nm{font:inherit;width:7.5em;padding:4px 6px;border:1px solid #c9d3dd;border-radius:6px;background:#fff}input.nm.ok{border-color:#2a9d6a}input.ng{border-color:#d33}.bk{display:inline-block;margin-bottom:10px}.m{font-size:12px;color:#5a6b7d;margin:6px 0 0}';
+const JS = '<script>function svN(e){var u=new URL(location.href);fetch("/admin/name?k="+encodeURIComponent(u.searchParams.get("k")||""),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({d:e.dataset.d,name:e.value})}).then(function(r){e.className="nm "+(r.ok?"ok":"ng")}).catch(function(){e.className="nm ng"})}</script>';
+const page = (title, body) => new Response('<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>' + title + '</title><style>' + CSS + '</style></head><body>' + body + JS + '</body></html>', { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
+const card = (x) => (x[2] ? '<a class="c" href="' + x[2] + '">' : '<div class="c">') + '<span>' + x[0] + '</span><b>' + esc(x[1]) + '</b>' + (x[2] ? '</a>' : '</div>');
+const visitTable = (vs, withKind, K) => '<div class="w"><table><tr><th>開始</th><th>最後の操作</th><th>使用時間</th>' + (withKind ? '<th>端末</th>' : '') + '</tr>'
+  + vs.map((v) => '<tr' + (withKind ? ' class="l" onclick="location.href=\'?k=' + K + '&d=' + v.id + '\'"' : '') + '><td>' + jst(v.start_t) + '</td><td>' + jst(v.end_t || v.start_t) + '</td><td>' + dur(v.sec) + '</td>' + (withKind ? '<td>' + (v.name ? nm(v) + '（' + kind(v) + '）' : kind(v)) + ' ›</td>' : '') + '</tr>').join('')
+  + '</table></div>' + (vs.length ? '' : '<p class="m">まだ記録がありません（訪問ごとの記録は、この機能を入れた後の訪問から残ります）。</p>');
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (url.pathname === '/hit') {
+      if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+      if (req.method !== 'POST' || req.headers.get('Origin') !== ORIGIN) return new Response(null, { status: 403 });
+      let b;
+      try { const t = await req.text(); if (t.length > 1000) throw 0; b = JSON.parse(t); } catch (e) { return new Response(null, { status: 400, headers: CORS }); }
+      const id = String(b.id || '');
+      if (!/^[A-Za-z0-9_-]{16,64}$/.test(id)) return new Response(null, { status: 400, headers: CORS });
+      const now = Date.now();
+      await init(env.DB);
+      if (b.ev === 'leave') {
+        const sec = Math.max(0, Math.min(21600, Math.round(+b.sec || 0)));
+        await env.DB.prepare('UPDATE devices SET total_sec = total_sec + ?2, last_seen = ?3 WHERE id = ?1').bind(id, sec, now).run();
+        await env.DB.prepare('UPDATE visits SET sec = sec + ?2, end_t = ?3 WHERE rid = (SELECT MAX(rid) FROM visits WHERE id = ?1)').bind(id, sec, now).run();
+      } else {
+        const app = b.app ? 1 : 0, scr = String(b.scr || '').slice(0, 20), br = String(b.br || '').slice(0, 40);
+        const prev = await env.DB.prepare('SELECT last_seen FROM devices WHERE id = ?1').bind(id).first();
+        const isNew = !prev || now - prev.last_seen > GAP;
+        if (!prev) {
+          await env.DB.prepare('INSERT INTO devices (id, first_seen, last_seen, visits, total_sec, app, scr, br) VALUES (?1, ?2, ?2, 1, 0, ?3, ?4, ?5)').bind(id, now, app, scr, br).run();
+        } else {
+          await env.DB.prepare('UPDATE devices SET visits = visits + ?2, last_seen = ?3, app = ?4, scr = COALESCE(?5, scr), br = COALESCE(?6, br) WHERE id = ?1').bind(id, isNew ? 1 : 0, now, app, scr || null, br || null).run();
+        }
+        if (isNew) await env.DB.prepare('INSERT INTO visits (id, start_t, end_t, sec, app) VALUES (?1, ?2, ?2, 0, ?3)').bind(id, now, app).run();
+      }
+      return new Response(null, { status: 204, headers: CORS });
+    }
+    if (url.pathname === '/admin/name' && req.method === 'POST') {
+      const k = url.searchParams.get('k') || '';
+      if (!env.ADMIN_KEY || !same(k, env.ADMIN_KEY)) return new Response('Not found', { status: 404 });
+      let b; try { b = JSON.parse(await req.text()); } catch (e) { return new Response(null, { status: 400 }); }
+      const d = String(b.d || ''), name = String(b.name || '').trim().slice(0, 30);
+      if (!/^[A-Za-z0-9_-]{16,64}$/.test(d)) return new Response(null, { status: 400 });
+      await init(env.DB);
+      await env.DB.prepare('UPDATE devices SET name = ?2 WHERE id = ?1').bind(d, name || null).run();
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname === '/admin') {
+      const k = url.searchParams.get('k') || '';
+      if (!env.ADMIN_KEY || !same(k, env.ADMIN_KEY)) return new Response('Not found', { status: 404 });
+      await init(env.DB);
+      const K = encodeURIComponent(k), back = '<a class="bk" href="?k=' + K + '">‹ 一覧に戻る</a>';
+      const d = url.searchParams.get('d');
+      if (d && /^[A-Za-z0-9_-]{16,64}$/.test(d)) {
+        // 端末ごとの詳細
+        const r = await env.DB.prepare('SELECT * FROM devices WHERE id = ?1').bind(d).first();
+        if (!r) return page('端末の詳細', back + '<p>見つかりません。</p>');
+        const vs = (await env.DB.prepare('SELECT * FROM visits WHERE id = ?1 ORDER BY start_t DESC LIMIT 300').bind(d).all()).results || [];
+        const days = {};
+        for (const v of vs) { const x = day(v.start_t); (days[x] = days[x] || { n: 0, s: 0 }).n++; days[x].s += v.sec || 0; }
+        return page('端末の詳細', back + '<h1>端末の詳細</h1><div class="g">'
+          + '<p>名前：' + nameBox(r) + '</p>' + [['種類', r.br || '-'], ['開き方', r.app ? 'ホーム画面' : 'ブラウザー'], ['画面の大きさ', r.scr || '-'], ['訪問回数', r.visits], ['使用時間の合計', dur(r.total_sec)], ['1回あたり', dur(Math.round((r.total_sec || 0) / Math.max(1, r.visits)))], ['初回', jst(r.first_seen)], ['最終', jst(r.last_seen)]].map(card).join('')
+          + '</div><h2>日ごと</h2><div class="w"><table><tr><th>日付</th><th>回数</th><th>使用時間</th></tr>'
+          + Object.keys(days).map((x) => '<tr><td>' + x + '</td><td>' + days[x].n + '</td><td>' + dur(days[x].s) + '</td></tr>').join('')
+          + '</table></div><h2>訪問ごと</h2>' + visitTable(vs, false, K)
+          + '<p class="m">端末ID：' + esc(d.slice(0, 8)) + '…</p>');
+      }
+      if (url.searchParams.get('v') === 'all') {
+        // すべての訪問（新しい順）
+        const vs = (await env.DB.prepare('SELECT v.*, d.br, d.name FROM visits v LEFT JOIN devices d ON d.id = v.id ORDER BY v.start_t DESC LIMIT 500').all()).results || [];
+        return page('訪問の一覧', back + '<h1>訪問の一覧</h1>' + visitTable(vs, true, K));
+      }
+      const now = Date.now(), D = 86400000;
+      const c = await env.DB.prepare('SELECT COUNT(*) AS n, SUM(last_seen > ?1) AS d1, SUM(last_seen > ?2) AS d7, SUM(last_seen > ?3) AS d30, SUM(visits) AS v, SUM(total_sec) AS s FROM devices').bind(now - D, now - 7 * D, now - 30 * D).first();
+      const rows = (await env.DB.prepare('SELECT * FROM devices ORDER BY last_seen DESC LIMIT 500').all()).results || [];
+      return page('端末の集計', '<h1>端末の集計</h1><div class="g">'
+        + [['端末の総数', c.n || 0], ['24時間以内', c.d1 || 0], ['7日以内', c.d7 || 0], ['30日以内', c.d30 || 0], ['訪問回数の合計', c.v || 0, '?k=' + K + '&v=all'], ['使用時間の合計', dur(c.s)]].map(card).join('')
+        + '</div><div class="w"><table><tr><th>最終</th><th>初回</th><th>回数</th><th>累計時間</th><th>種類</th><th>名前</th><th></th></tr>'
+        + rows.map((r) => '<tr class="l" onclick="location.href=\'?k=' + K + '&d=' + r.id + '\'"><td>' + jst(r.last_seen) + '</td><td>' + jst(r.first_seen) + '</td><td>' + r.visits + '</td><td>' + dur(r.total_sec) + '</td><td>' + kind(r) + '</td><td>' + nameBox(r) + '</td><td>›</td></tr>').join('')
+        + '</table></div><p class="m">名前の欄に入力すると保存されます（自分だけが見られます）。行を押すと、その端末の詳細を表示します。前回の操作から5分以内に開き直したもの（再読み込み、ほかのアプリから戻った場合など）は、訪問回数に数えません。</p>');
+    }
+    return new Response('Not found', { status: 404 });
+  }
+};

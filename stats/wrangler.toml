@@ -1,0 +1,10 @@
+# 利用状況の集計（Cloudflare Worker）。GitHub Actions が自動で反映する
+name = "icy-sea-1d06"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "seibi-analytics"
+database_id = "DB_ID_PLACEHOLDER"

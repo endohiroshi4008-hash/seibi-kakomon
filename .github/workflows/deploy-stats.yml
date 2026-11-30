@@ -1,0 +1,23 @@
+# 集計（stats/）を変えたときだけ、Cloudflare Worker に自動で反映する
+name: deploy-stats
+on:
+  push:
+    branches: [main]
+    paths: ['stats/**']
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: ${{ !contains(github.event.head_commit.message, 'DB_ID_PLACEHOLDER') }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: check settings
+        run: |
+          if grep -q DB_ID_PLACEHOLDER stats/wrangler.toml; then echo "データベースIDが未設定"; exit 0; fi
+          echo "READY=1" >> $GITHUB_ENV
+      - uses: cloudflare/wrangler-action@v3
+        if: env.READY == '1'
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: 422b097af315cd1d062b79fbabe98be1
+          workingDirectory: stats
