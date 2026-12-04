@@ -1,7 +1,7 @@
 // 端末にサイトを保存して、2回目以降は通信を待たずに開く。版（V）が変わったら古い保存分を消す
 // 名前に中身のハッシュが付いたファイル（app.*.js、d/ の問題データ）は、中身が同じなら前の版の保存分をそのまま使う（取り直さない）
-const V='f6fc9fff4f',C='seibi-'+V,RT='seibi-rt';
-const PRE=["./", "app.276fcad4d1.js", "d/m.b311effefa.json", "d/r0.f0ca7cdc08.json", "d/r1.69c5f8e4a7.json", "d/r2.73933455eb.json", "d/r3.c196d68ceb.json", "d/r4.567b9328dc.json", "d/r5.023418d9df.json", "d/r6.a4d762616b.json", "d/r7.77c1050d0b.json", "d/log.36276bacfb.json"];
+const V='6f28030f2d',C='seibi-'+V,RT='seibi-rt';
+const PRE=["./", "app.4ee8a05053.js", "d/m.b311effefa.json", "d/r0.010c2126fd.json", "d/r1.272245f500.json", "d/r2.ee86cc59a7.json", "d/r3.b98ccde889.json", "d/r4.983ce23519.json", "d/r5.8abcb6efcf.json", "d/r6.1f9a1a112a.json", "d/r7.558bf2ee92.json", "d/log.f810644031.json"];
 const IMM=p=>/\/d\/[^/]+\.[0-9a-f]{10}\.json$|\/app\.[0-9a-f]{10}\.js$/.test(p);
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>Promise.all(PRE.map(u=>{
  const im=IMM(new URL(u,location).pathname),q=new Request(u,{cache:im?'force-cache':'reload'});
